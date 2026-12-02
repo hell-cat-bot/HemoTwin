@@ -11,7 +11,9 @@ remote doctor earlier.
 > **Research prototype. Not a medical device. No treatment-effect or
 > clinical-benefit claim.** Seven pre-registered checks: four pass, one is
 > partial, and **two fail — G3 (the twin effect) and G7 (the twin test)**. We
-> ship both failures honestly. Fold 2 was never touched by tuning.
+> ship both failures honestly. G1–G7 were frozen without tuning on fold 2;
+> later research segments re-used fold 2 and every read is disclosed in
+> [`research/loop1_report.md`](research/loop1_report.md).
 
 ## What the twin does
 
@@ -31,11 +33,14 @@ decide first. HemoTwin shadows that session end to end:
   the risk of the first SBP<90 in the next 15–60 minutes. On the retrospective
   patient-disjoint test it reached **AUROC 0.923** and caught **75.1%** of crash
   sessions at an **18.2%** false-alarm session rate. It is a **shadow display**
-  only; needs more work to use it as a reliable alarm system.
+  only; needs more work to use it as a reliable alarm system. The v3 feature set
+  includes four columns derived from the actual session end — see the audit note
+  below; removing them costs 0.0071 AUROC on the same exam.
 - **At the decision — fluid arithmetic.** Taper, hold, or pause the UF: every
-  option is priced against the same calibrated projection (i.e it shows the trafeoff of different choices), and the table shows
-  exactly what changes in the UF schedule and the fluid carried forward.
-  Display-only — nothing adjusts the machine.
+  option is priced against the same conditional projection (arithmetic fluid
+  carry-forward), and the table shows exactly what changes in the UF schedule
+  and the fluid carried forward. This is arithmetic, **not** a treatment-effect
+  estimate. Display-only — nothing adjusts the machine.
 - **After the session — Replay & Evidence.** Watch the forecast compete against
   the recorded cuffs minute by minute, then open the evidence ledger: seven
   pre-registered checks, including the two twin failures.
@@ -63,6 +68,43 @@ The v3 62-feature artifacts (3-seed LightGBM + isotonic) are bundled under
 still uses the 48-feature universal Task-02 scorer; the v3 model is a historical
 ranking artifact, not the default live scorer.
 
+### Audit status (research branch, 2026-12-02)
+
+Corrections from a reproducibility audit of this exact exam — the documented
+0.9228 was reproduced to 4 decimals before any change:
+
+- **Leakage in the v3 feature set.** Four columns are derived from the
+  *actual* session end (`minutes_to_end`, `elapsed_frac`, `uf_required_Lh`,
+  `uf_gap_Lh`) and are not available when a prediction must be made. Removing
+  them costs **0.0071 AUROC** on the same frozen exam (0.9228 → 0.9157) and
+  **0.0137** on a stricter-coverage exam (0.9558 → 0.9421). A leakage-free
+  feature set using prior-session duration proxies reaches **0.9493**
+  [0.9413, 0.9556] there and transports across years at **0.942–0.957**
+  (leave-one-year-out, 2013–2018). The 0.923 above should not be quoted as
+  leakage-free.
+- **The 9.60 oracle display is post-treatment.** Its 13 future-UF features are
+  the nurse's observed actions: P(UF-rate cut in the next 15 min) rises from
+  3.9% (SBP>130) to 22.0% (SBP≤90), so the block partly encodes the future
+  SBP. A causal policy model predicting those features closes only ~7% of the
+  oracle gap (10.09 → 10.05); 9.60 is not an achievable target.
+- **Forecast candidate.** A fully causal retrain (dev folds 0+1, added causal
+  controller-state features) reaches **fold-2 MAE 10.01, bias −0.04**
+  (post-hoc, disclosed) and 9.57/9.80 on temporally held-out 2017+/2018 — not
+  yet wired into the console.
+- **Alert policy.** Under the exact fold-2 replay, the shipped SBP<98.88 rule
+  detects **14.1% timely at 0.261 burden**; a prior-onset guard (no alarms
+  after an observed SBP<90) halves nuisance burden at identical detection
+  (0.123), and guard + SBP<101.5 reaches **18.8% timely at 0.180** (paired
+  patient-cluster bootstrap, both Bonferroni intervals exclude zero). Not yet
+  shipped. A dedicated lead-time hazard model did **not** beat the re-tuned
+  threshold at matched burden.
+- **Band caution.** A split-conformal ±24.5 mmHg band covers 92% of sessions
+  overall but only 69–77% of crash sessions; do not read the fan as a safety
+  bound.
+
+Full results, provenance and disclosure of fold-2 re-use:
+[`research/loop1_report.md`](research/loop1_report.md).
+
 ### The data behind them
 
 **205,482** QC-eligible HEMOBP sessions (Taiwan, CC BY 4.0) ·
@@ -83,6 +125,10 @@ do not need them to use the console.
 | G6 · future-invariant, bounded cold starts | **pass** | 200/200 invariance · 284 cold starts |
 | **G7 · the twin test** — does early UF reduction raise SBP? | **FAIL** | **+0.13 mmHg per 0.25 L/h** · 95% CI [−2.63, +3.06] · sham control +2.91 |
 
+The G7 null has a measured mechanism: UF cuts are triggered by falling SBP, so
+naive step-down comparisons are confounded by indication — the same feedback
+that makes the oracle display look good.
+
 ![Evidence — the checks scoreboard](docs/img/evidence.png)
 
 ### The forecasts are not interchangeable
@@ -91,6 +137,9 @@ The console uses the **fair 59-feature pre-anchor model (10.99)**. The **9.60**
 number is an oracle-assisted display forecast that consumes 13 observed
 future-UF features; it appears only on the display-only card and is **not** the
 G2 baseline. Comparing 9.60 to 10.99 as if they were the same model is wrong.
+The 9.60 is also **post-treatment**: the oracle consumes the nurse's observed
+future UF, which reacts to falling SBP (5.6× hazard gradient from SBP>130 to
+SBP≤90). Treat it as a diagnostic upper bound, not a target.
 
 ### How the crash model compares with published work
 
@@ -117,7 +166,9 @@ prevalence is about half (8.6% vs 16.1%).
 **Honest claim:** the 0.923 sits in the upper range of published single-cohort
 results, and our split is stricter than Zhang's session-randomized headline. We
 do not claim to beat the field. A fair head-to-head would need the same label,
-horizon, cohort and external validation.
+horizon, cohort and external validation. These comparisons use the retrospective
+v3 artifact; the leakage-free feature set scores 0.9493 on a stricter exam but
+has not been re-run under Zhang's protocol.
 
 The 0.923 model is scored at a cuff. It is **not** the pre-session Chair-board
 model: the Chair board's AUROC 0.8313 answers a different, harder question — no
@@ -242,11 +293,18 @@ also tested the same model family under a pre-registered online rule:
   every four sessions.
 
 **When tested against this rule, the result was 8.2% timely detection** (strict
-AUROC 0.880). A simple current-SBP rule reached about 20% at a comparable or
-lower nuisance burden. That is why the crash model is a **shadow display only**
-and never fires an alarm. The 0.923 is a ranking result; the 8.2% is the
-live-alarm result. Full protocol and numbers:
-[`docs/EVIDENCE_STATUS.md`](docs/EVIDENCE_STATUS.md).
+AUROC 0.880). On the same fold-2 replay the shipped current-SBP rescue rule
+(SBP<98.88) reaches **14.1% timely at 0.261 burden**; the ~20% figure was the
+development-fold outer test at 0.17 burden. A policy audit (research branch,
+not shipped) found two deterministic improvements: a prior-onset guard halves
+nuisance burden at identical detection (0.261 → 0.123), and guard + SBP<101.5
+reaches **18.8% timely at 0.180** (paired patient-cluster bootstrap; both
+Bonferroni intervals exclude zero). A dedicated lead-time hazard model did not
+beat the re-tuned threshold at matched burden — so the crash model remains a
+**shadow display only** and never fires an alarm. The 0.923 is a ranking
+result; the 8.2% is the live-alarm result. Full protocol and numbers:
+[`docs/EVIDENCE_STATUS.md`](docs/EVIDENCE_STATUS.md) ·
+[`research/loop1_report.md`](research/loop1_report.md).
 
 ---
 
@@ -291,6 +349,7 @@ live-alarm result. Full protocol and numbers:
 ## Documentation
 
 - [Evidence status and claim boundary](docs/EVIDENCE_STATUS.md)
+- [Research loop 1 — controller audit, honest event model, alert policy](research/loop1_report.md)
 - [Facts and copy source](docs/FACTS.md)
 - [Model card](docs/MODEL_CARD.md)
 - [Chair-board risk (CRASHRISK)](docs/CRASHRISK.md)

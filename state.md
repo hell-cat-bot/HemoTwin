@@ -173,3 +173,13 @@ policy-aware UF and ML hazard add nothing at matched burden; the future-UF
 oracle is post-treatment and its advantage is unlearnable. Next loop should
 re-validate the tuned forecast on an untouched split and re-run G7 as a
 stratified (SBP-zone) estimand rather than marginal.
+
+## 8. README update (2026-12-03)
+
+Applied the trustable audit corrections to the research-branch README:
+leakage footnote on the 0.923 (0.9228 -> 0.9157 on the exact frozen exam),
+post-treatment caveat on the 9.60 oracle display, G7 mechanism sentence,
+exact fold-2 alarm numbers plus the guard/re-tune research findings (labelled
+not shipped), fold-2 re-use disclosure, fluid-arithmetic wording fix, and the
+research report link. Shipped-model numbers left unchanged (10.99, 0.923,
+8.2%). verify_claim_boundary.py: 14/14 PASS.
