@@ -105,6 +105,12 @@ Interpretation:
   is small and is fully matched by cheaper causal controller-state features.
 - Oracle advantage over the tuned causal model is 0.45 mmHg; ~93% of it is
   not learnable from causal state (idiosyncratic future UF decisions).
+- **Temporal validation of the tuned recipe (independent of fold 2):**
+  train on anchors before 2017 → test 2017+ (n 10,050): MAE **9.574**,
+  bias +0.22; train before 2018 → test 2018 (n 3,227): MAE **9.795**,
+  bias +0.73. The recipe transports across eras with a slightly pessimistic
+  bias (safe direction for the <90 projection). Patients overlap across
+  years; this is era/machine transport, not new-patient transport.
 - A MAE-objective variant reached fold-2 MAE 9.929 but with bias −0.75 mmHg
   (over-prediction, i.e., optimistic nadir). Not adopted: the projection
   logic uses predicted nadir against 90 mmHg, so bias in this direction is
