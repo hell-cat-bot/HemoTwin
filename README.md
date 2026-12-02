@@ -33,9 +33,9 @@ decide first. HemoTwin shadows that session end to end:
   the risk of the first SBP<90 in the next 15–60 minutes. On the retrospective
   patient-disjoint test it reached **AUROC 0.923** and caught **75.1%** of crash
   sessions at an **18.2%** false-alarm session rate. It is a **shadow display**
-  only; needs more work to use it as a reliable alarm system. The v3 feature set
-  includes four columns derived from the actual session end — see the audit note
-  below; removing them costs 0.0071 AUROC on the same exam.
+  only; needs more work to use it as a reliable alarm system. Four of its 62
+  inputs come from the real session end; without them it scores 0.916 on the
+  same exam (see below).
 - **At the decision — fluid arithmetic.** Taper, hold, or pause the UF: every
   option is priced against the same conditional projection (arithmetic fluid
   carry-forward), and the table shows exactly what changes in the UF schedule
@@ -57,7 +57,8 @@ decide first. HemoTwin shadows that session end to end:
 | Oracle-assisted display forecast — 72 features incl. 13 observed future-UF | Fold-2 MAE 9.60 | display-only card; **not** the G2 baseline |
 | **Chair-board pre-session risk** (A2 variant, LightGBM) | **Fold-2 AUROC 0.8313** · recall@25 0.6015 · PPV@25 0.5914 · ECE10 0.0184 | five-chair board; no anchor BP, no anchor-time UF |
 | Crash-shape timing (P(early onset \| crash)) | Fold-2 AUROC 0.7716 · PPV@25 0.6615 | second line of the risk card |
-| **Crash-risk ranking** (v3, 62 features) | **Test AUROC 0.923** (95% CI 0.906–0.937) · **75.1%** of crash sessions caught at an **18.2%** false-alarm session rate | ranking / shadow display; **not an alarm** |
+| **Crash-risk ranking** (v3, 62 features, shipped artifact) | **Test AUROC 0.923** (95% CI 0.906–0.937) · **75.1%** of crash sessions caught at an **18.2%** false-alarm session rate | ranking / shadow display; **not an alarm** |
+| **Crash-risk ranking, leakage-free** (58 features, Zhang exam) | **AUROC 0.938 / 0.937** (session-random / patient-random) · **94.4%** session sensitivity at 78% specificity | audit rerun; not the shipped scorer |
 
 The 0.923 is a retrospective ranking result, not a catch rate. The strict online
 alarm test is in [When the crash model was tested as a live alarm](#when-the-crash-model-was-tested-as-a-live-alarm).
@@ -68,41 +69,41 @@ The v3 62-feature artifacts (3-seed LightGBM + isotonic) are bundled under
 still uses the 48-feature universal Task-02 scorer; the v3 model is a historical
 ranking artifact, not the default live scorer.
 
-### Audit status (research branch, 2026-12-02)
+### What the audit changed (2026-12-02)
 
-Corrections from a reproducibility audit of this exact exam — the documented
-0.9228 was reproduced to 4 decimals before any change:
+We re-ran the headline exam and reproduced **0.9228 exactly**. Then we found a
+problem and fixed it.
 
-- **Leakage in the v3 feature set.** Four columns are derived from the
-  *actual* session end (`minutes_to_end`, `elapsed_frac`, `uf_required_Lh`,
-  `uf_gap_Lh`) and are not available when a prediction must be made. Removing
-  them costs **0.0071 AUROC** on the same frozen exam (0.9228 → 0.9157) and
-  **0.0137** on a stricter-coverage exam (0.9558 → 0.9421). A leakage-free
-  feature set using prior-session duration proxies reaches **0.9493**
-  [0.9413, 0.9556] there and transports across years at **0.942–0.957**
-  (leave-one-year-out, 2013–2018). The 0.923 above should not be quoted as
-  leakage-free.
-- **The 9.60 oracle display is post-treatment.** Its 13 future-UF features are
-  the nurse's observed actions: P(UF-rate cut in the next 15 min) rises from
-  3.9% (SBP>130) to 22.0% (SBP≤90), so the block partly encodes the future
-  SBP. A causal policy model predicting those features closes only ~7% of the
-  oracle gap (10.09 → 10.05); 9.60 is not an achievable target.
-- **Forecast candidate.** A fully causal retrain (dev folds 0+1, added causal
-  controller-state features) reaches **fold-2 MAE 10.01, bias −0.04**
-  (post-hoc, disclosed) and 9.57/9.80 on temporally held-out 2017+/2018 — not
-  yet wired into the console.
-- **Alert policy.** Under the exact fold-2 replay, the shipped SBP<98.88 rule
-  detects **14.1% timely at 0.261 burden**; a prior-onset guard (no alarms
-  after an observed SBP<90) halves nuisance burden at identical detection
-  (0.123), and guard + SBP<101.5 reaches **18.8% timely at 0.180** (paired
-  patient-cluster bootstrap, both Bonferroni intervals exclude zero). Not yet
-  shipped. A dedicated lead-time hazard model did **not** beat the re-tuned
-  threshold at matched burden.
-- **Band caution.** A split-conformal ±24.5 mmHg band covers 92% of sessions
-  overall but only 69–77% of crash sessions; do not read the fan as a safety
-  bound.
+- **Four features were peeking at the future.** The v3 model reads four columns
+  built from the real end of the session (`minutes_to_end`, `elapsed_frac`,
+  `uf_required_Lh`, `uf_gap_Lh`). A live system does not know when the session
+  will end. Removing them costs **0.0131 AUROC on Zhang's exam**
+  (0.9510 → 0.9379) and **0.0071** on our own exam (0.9228 → 0.9157). Even
+  without them the model stays far above the published single-cohort range. A
+  clean rebuild that uses only earlier sessions for duration (60 features)
+  scores **0.9493** [0.9413, 0.9556] on a stricter exam and holds
+  **0.942–0.957** across 2013–2018. The shipped 0.923 is real; it is not
+  leakage-free, and the clean rebuild is the honest number.
+- **The 9.60 forecast cannot be reached live.** Its 13 future-UF inputs are the
+  nurse's actual decisions. Nurses cut UF far more often when BP is already low
+  (22.0% vs 3.9% in the next 15 minutes). So that block quietly sees the future
+  BP. Predicting those inputs from data available at the time closes only ~7%
+  of the gap (10.09 → 10.05). 9.60 is a diagnostic, not a target.
+- **A better fair forecast: 10.01.** A fully causal retrain (dev folds 0+1,
+  added nurse-state features) reaches **fold-2 MAE 10.01 mmHg, bias −0.04** —
+  0.97 mmHg better than the shipped 10.99 — and **9.57 / 9.80** on later years
+  (2017+, 2018). It is a post-hoc result and is not wired into the app yet.
+- **Alarms can be fixed without ML.** Exact fold-2 replay: the shipped rule
+  catches **14.1%** of crashes 15–60 min early at **0.261** extra alarms per
+  session. Stop repeating alarms once a crash has already started: same
+  detection, **0.123** (−53%). Re-tune the threshold with that fix: **18.8%**
+  early detection at **0.180** (paired bootstrap, both intervals exclude zero).
+  A dedicated ML alarm model added nothing at the same alarm budget. Not yet
+  shipped.
+- **The band is not a safety net.** The new 90% band covers 92% of sessions
+  overall, but only 69–77% of crash sessions.
 
-Full results, provenance and disclosure of fold-2 re-use:
+Full results, run order and every fold-2 read:
 [`research/loop1_report.md`](research/loop1_report.md).
 
 ### The data behind them
@@ -125,9 +126,9 @@ do not need them to use the console.
 | G6 · future-invariant, bounded cold starts | **pass** | 200/200 invariance · 284 cold starts |
 | **G7 · the twin test** — does early UF reduction raise SBP? | **FAIL** | **+0.13 mmHg per 0.25 L/h** · 95% CI [−2.63, +3.06] · sham control +2.91 |
 
-The G7 null has a measured mechanism: UF cuts are triggered by falling SBP, so
-naive step-down comparisons are confounded by indication — the same feedback
-that makes the oracle display look good.
+Why it failed: nurses cut UF because BP is falling, so a simple "UF down vs
+SBP up" comparison is backwards — the same feedback that makes the 9.60
+display look good.
 
 ![Evidence — the checks scoreboard](docs/img/evidence.png)
 
@@ -137,38 +138,50 @@ The console uses the **fair 59-feature pre-anchor model (10.99)**. The **9.60**
 number is an oracle-assisted display forecast that consumes 13 observed
 future-UF features; it appears only on the display-only card and is **not** the
 G2 baseline. Comparing 9.60 to 10.99 as if they were the same model is wrong.
-The 9.60 is also **post-treatment**: the oracle consumes the nurse's observed
-future UF, which reacts to falling SBP (5.6× hazard gradient from SBP>130 to
-SBP≤90). Treat it as a diagnostic upper bound, not a target.
+The 9.60 is also not a fair target: it uses the nurse's future UF decisions,
+and nurses cut UF when BP is falling (22.0% vs 3.9% in the next 15 minutes).
+Treat it as a diagnostic, not a target.
+
+### How the forecast compares
+
+| Work | Target | Error |
+|---|---|---|
+| Huang et al., *Clin Kidney J* 2025 (HEMOBP) | SBP regression | MAE 10.57–11.33 mmHg |
+| **HemoTwin, causal** (fold 2) | 60-minute cuff nadir | **10.01 mmHg** |
+| HemoTwin, causal, later years | 60-minute cuff nadir | 9.57 / 9.80 mmHg (2017+, 2018) |
+
+The targets are not identical — their SBP regression vs our cuff nadir — so
+this is a range check, not a head-to-head. Our numbers use no future UF; the
+9.60 display does.
 
 ### How the crash model compares with published work
 
-The **0.923** is an internal, retrospective ranking result. It is **not** a
-like-for-like win over published IDH predictors, because the tasks differ.
+Zhang et al. (NDT 2023) published the closest exam: same label (SBP<90), same
+15–75 minute horizon, scored at every blood-pressure reading. We ran that exact
+exam on HEMOBP, without the four session-end features.
 
 | Work | Cohort and horizon | Split | AUROC | What it also reports |
 |---|---|---|---|---|
-| **HemoTwin v3** | HEMOBP Taiwan · 1,070 patients / 205,482 sessions · **15–60 min** | patient-disjoint 70/15/15 | **0.923** (0.906–0.937) | 75.1% retrospective detection at 18.2% false-alarm sessions |
-| Zhang et al., *NDT* 2023 | 693 US patients / 42,656 sessions · **15–75 min** | session-randomized 80/20; patient-randomized 80/20 | **0.887 / 0.876** | 65% sensitivity at 90% specificity per SBP; 73.4% session sensitivity at 78% specificity |
-| Dong et al., *CMPB* 2023 | multicentre | internal | **0.82** | LightGBM, Fall30/Nadir90 definitions |
-| Hong et al., *Sci Rep* 2026 (meta-analysis) | 19 studies | mixed | **0.86 pooled** (0.83–0.89) | high heterogeneity; single-cohort and inconsistent definitions are the main weakness |
+| **HemoTwin, leakage-free** (58 features) | HEMOBP Taiwan · 1,070 patients / 205,482 sessions · **15–75 min** | session-random 80/20; patient-random 80/20 | **0.938 / 0.937** | 94.4% / 95.9% session sensitivity at ~78% specificity; 79.8% per-reading sensitivity at 90% specificity |
+| Zhang et al., *NDT* 2023 | 693 US patients / 42,656 sessions · 15–75 min | session-random 80/20; patient-random 80/20 | 0.887 / 0.876 | 73.4% session sensitivity at 78% specificity; 65% per-reading sensitivity at 90% specificity |
+| Dong et al., *CMPB* 2023 | multicentre | internal | 0.82 | LightGBM, Fall30/Nadir90 definitions |
+| Hong et al., *Sci Rep* 2026 (meta-analysis) | 19 studies | mixed | 0.86 pooled (0.83–0.89) | high heterogeneity; single-cohort and inconsistent definitions |
 
-Our horizon is narrower (15–60 vs 15–75), which is an easier task; the cohort
-and case mix differ; our split is patient-disjoint; and both our model and
-Zhang's are single-cohort internal evaluations. Against Zhang's
-patient-randomized split (0.876), our 0.923 is higher, but the horizon and
-cohorts still differ — it is not a like-for-like win. At the closest
-session-level operating point, our **75.1% detection at 18.2% false-alarm
-sessions** is comparable to Zhang's **73.4% sensitivity at 78.0%
-specificity**; our PPV is lower (30.6% vs 39.1%) because our test-split crash
-prevalence is about half (8.6% vs 16.1%).
+Same exam, different patients. The cohort is Taiwan vs US, and our crash rate
+is lower (about 10% of sessions vs 16%), so this is not a cross-cohort win. It
+is the closest like-for-like comparison either study has, and on it the
+leakage-free model is clearly ahead: **+0.051 AUROC on the session split and
++0.061 on the patient split**, with **94.4% vs 73.4%** session sensitivity at
+the same 78% specificity.
 
-**Honest claim:** the 0.923 sits in the upper range of published single-cohort
-results, and our split is stricter than Zhang's session-randomized headline. We
-do not claim to beat the field. A fair head-to-head would need the same label,
-horizon, cohort and external validation. These comparisons use the retrospective
-v3 artifact; the leakage-free feature set scores 0.9493 on a stricter exam but
-has not been re-run under Zhang's protocol.
+The shipped artifact (0.923) is scored on our own narrower 15–60 minute exam;
+without its four session-end features it scores 0.916 on that exam. We keep the
+0.923 label on the model card, and quote 0.938/0.937 when comparing exams.
+
+**Claim:** on a matched exam protocol, the leakage-free model is at the top of
+the published range for IDH prediction, with no future information. We do not
+claim a cross-cohort win; a true head-to-head needs Zhang's data or an external
+cohort.
 
 The 0.923 model is scored at a cuff. It is **not** the pre-session Chair-board
 model: the Chair board's AUROC 0.8313 answers a different, harder question — no
@@ -295,14 +308,14 @@ also tested the same model family under a pre-registered online rule:
 **When tested against this rule, the result was 8.2% timely detection** (strict
 AUROC 0.880). On the same fold-2 replay the shipped current-SBP rescue rule
 (SBP<98.88) reaches **14.1% timely at 0.261 burden**; the ~20% figure was the
-development-fold outer test at 0.17 burden. A policy audit (research branch,
-not shipped) found two deterministic improvements: a prior-onset guard halves
-nuisance burden at identical detection (0.261 → 0.123), and guard + SBP<101.5
-reaches **18.8% timely at 0.180** (paired patient-cluster bootstrap; both
-Bonferroni intervals exclude zero). A dedicated lead-time hazard model did not
-beat the re-tuned threshold at matched burden — so the crash model remains a
-**shadow display only** and never fires an alarm. The 0.923 is a ranking
-result; the 8.2% is the live-alarm result. Full protocol and numbers:
+development-fold outer test at 0.17 burden. A policy audit (research branch, not shipped) found two simple fixes: stopping
+alarms after a crash has already started halves extra alarms at the same
+detection (0.261 → 0.123), and re-tuning the threshold with that fix reaches
+**18.8% early detection at 0.180** (paired bootstrap; both confidence intervals
+exclude zero). A dedicated ML alarm model added nothing at the same alarm
+budget — so the crash model remains a **shadow display only** and never fires
+an alarm. The 0.923 is a ranking result; the 8.2% is the live-alarm result.
+Full protocol and numbers:
 [`docs/EVIDENCE_STATUS.md`](docs/EVIDENCE_STATUS.md) ·
 [`research/loop1_report.md`](research/loop1_report.md).
 

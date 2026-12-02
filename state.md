@@ -183,3 +183,15 @@ exact fold-2 alarm numbers plus the guard/re-tune research findings (labelled
 not shipped), fold-2 re-use disclosure, fluid-arithmetic wording fix, and the
 research report link. Shipped-model numbers left unchanged (10.99, 0.923,
 8.2%). verify_claim_boundary.py: 14/14 PASS.
+
+## 9. Zhang exam, leakage-free (2026-12-03)
+
+Re-ran Zhang's exam on HEMOBP with the frozen splits (seed 20261202):
+v3 62 features reproduces 0.9510 (session-random) / 0.9504 (patient-random),
+exactly the documented numbers. Dropping the four actual-session-end features:
+**0.9379 [0.9318, 0.9436] / 0.9366 [0.9240, 0.9454]**; AUPRC 0.485/0.430;
+per-reading sens @90% spec 0.798/0.800; session sens @78% spec 0.944/0.959.
+Vs Zhang 2023 (US): +0.051 / +0.061 AUROC and 94.4% vs 73.4% session
+sensitivity at matched specificity — matched protocol, different cohort.
+README rewritten in plain English with this comparison and the audit results;
+verify_claim_boundary.py 14/14 PASS.

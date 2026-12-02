@@ -98,6 +98,27 @@ Causal extras: hist UF→nadir sensitivity, typical first-to-nadir drop, IDWG,
 interdialytic interval, prior UF, dialysate temp, time since last nurse cut,
 planned remaining time, UF-progress gap, recent SBP deltas.
 
+### 3b. Zhang's exam, leakage-free (direct comparison)
+
+Zhang's exam applied to HEMOBP (label SBP<90, 15–75 min horizon, every scorable
+reading, session-random and patient-random 80/20, seed 20261202). The v3 recipe
+reproduces **0.9510 / 0.9504**; dropping the four actual-session-end features
+gives the leakage-free numbers. Same exam design, different cohort (Taiwan vs
+US; test IDH session rate ~10% vs Zhang's 16.2%).
+
+| Protocol | v3 62 features | Leakage-free 58 | Zhang 2023 (US) |
+|---|---|---|---|
+| Session-random 80/20 | 0.9510 | **0.9379** [0.9318, 0.9436] | 0.887 |
+| Patient-random 80/20 | 0.9504 | **0.9366** [0.9240, 0.9454] | 0.876 |
+| AUPRC (session split) | 0.542 | 0.485 | 0.334 |
+| Per-reading sens @ 90% spec | 0.847 | 0.798 | 0.65 |
+| Session sens @ ~78% spec | 0.930 / 0.929 | **0.944 / 0.959** | 0.734 |
+
+The leakage-free model is +0.051 AUROC (session split) and +0.061 (patient
+split) over Zhang's cohort, with 94.4% vs 73.4% session sensitivity at matched
+specificity. This is a matched-protocol comparison on a different cohort, not
+a cross-cohort victory.
+
 Interpretation:
 - The documented 10.99 baseline understates what a dev-trained model achieves
   (10.09) — the shipped model was trained on fold 0 only.
