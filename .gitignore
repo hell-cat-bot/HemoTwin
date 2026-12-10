@@ -37,3 +37,8 @@ desktop.ini
 research/*.parquet
 research/*.csv
 research/probe_env.txt
+
+
+# Agent state
+state.md
+
